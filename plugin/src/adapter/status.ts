@@ -10,6 +10,8 @@ export function statusText(s: Status, now: number): { text: string; tooltip: str
 			return { text: "Sync: paused", tooltip: "Sync is paused" };
 		case "confirm":
 			return { text: "Sync: needs confirmation", tooltip: s.plan.guard.reason ?? "Large change needs confirmation" };
+		case "syncing":
+			return { text: `Sync: ${s.done.toLocaleString("en-US")} / ${s.total.toLocaleString("en-US")}`, tooltip: "Syncing" };
 		case "blocked-pq":
 			return { text: "Sync: blocked (classical key exchange)", tooltip: `Key exchange: ${s.kex ?? "unknown"}` };
 		case "error":

@@ -7,7 +7,7 @@ const NOW = Date.UTC(2026, 11, 4, 9, 30);
 const MIN = 60_000;
 
 const PLAN: Plan = { actions: [], head: 7, guard: { tripped: false } };
-const RESULT: RunResult = { plan: PLAN, applied: 2, conflicts: [], merged: [], skipped: [], stopped: false };
+const RESULT: RunResult = { plan: PLAN, applied: 2, conflicts: [], merged: [], skipped: [], stopped: false, aborted: false };
 
 describe("statusText (AC16)", () => {
 	it("setup: Sync: not set up", () => {
@@ -57,7 +57,26 @@ describe("statusText (AC16)", () => {
 			{ kind: "confirm", plan: PLAN },
 			{ kind: "blocked-pq", kex: "X25519" },
 			{ kind: "error", message: "x", at: NOW },
+			{ kind: "syncing", done: 1, total: 2 },
 		];
 		for (const s of others) expect(statusText(s, NOW).text).not.toContain("not PQ");
+	});
+});
+
+describe("statusText syncing (task 10 AC9)", () => {
+	it("shows done and total with thousands separators", () => {
+		expect(statusText({ kind: "syncing", done: 556, total: 1920 }, NOW).text).toBe("Sync: 556 / 1,920");
+	});
+
+	it("separates every group of thousands", () => {
+		expect(statusText({ kind: "syncing", done: 1234, total: 1234567 }, NOW).text).toBe("Sync: 1,234 / 1,234,567");
+	});
+
+	it("shows 0 / 0 when the engine has just started", () => {
+		expect(statusText({ kind: "syncing", done: 0, total: 0 }, NOW).text).toBe("Sync: 0 / 0");
+	});
+
+	it("tooltip is Syncing", () => {
+		expect(statusText({ kind: "syncing", done: 556, total: 1920 }, NOW).tooltip).toBe("Syncing");
 	});
 });

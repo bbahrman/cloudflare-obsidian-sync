@@ -520,3 +520,160 @@ describe("review round 1 ruling 1: the controller is single-flight", () => {
 		expect(w.fs.text("n.md")).toBe("two\n");
 	});
 });
+
+// ---------------------------------------------------------------- task 10
+
+/** A synced world of 20 notes where the other device has edited filler/0..n-1. */
+async function edited(n: number): Promise<World> {
+	const w = await seeded({}, 20);
+	for (let i = 0; i < n; i++) await w.server.pushText(OTHER, `filler/${i}.md`, `remote ${i}\n`, REMOTE_MTIME);
+	w.resetCalls();
+	return w;
+}
+
+describe("task 10 AC7: the controller reports syncing with progress", () => {
+	it("pass() sends syncing 0/0 when the engine starts, then each progress call, then ok", async () => {
+		const w = await pending();
+		const { h, c } = harness({ world: w, kex: PQ });
+		await c.pass();
+		expect(h.statuses.slice(0, 3)).toEqual([
+			{ kind: "syncing", done: 0, total: 0 },
+			{ kind: "syncing", done: 0, total: 1 },
+			{ kind: "syncing", done: 1, total: 1 },
+		]);
+		expect(h.statuses).toHaveLength(4);
+		expect(h.last().kind).toBe("ok");
+	});
+
+	it("pass() shows syncing while the engine is still planning", async () => {
+		const w = await pending();
+		const { h, c } = harness({ world: w, kex: PQ });
+		const g = gate();
+		w.remote.during("changes", () => g.p);
+		const running = c.pass();
+		await settleAll();
+		expect(w.remote.unfired()).toEqual([]);
+		expect(h.last()).toEqual({ kind: "syncing", done: 0, total: 0 });
+		g.open();
+		await running;
+		expect(h.last().kind).toBe("ok");
+	});
+
+	it("pass() that is blocked before the engine sends no syncing status", async () => {
+		const paused = harness({ world: await pending(), kex: PQ, settings: { paused: true } });
+		await paused.c.pass();
+		const setup = harness({ world: null, kex: PQ });
+		await setup.c.pass();
+		const classical = harness({ world: await pending(), kex: CLASSICAL, settings: { requirePq: true } });
+		await classical.c.pass();
+		for (const { h } of [paused, setup, classical]) expect(h.statuses.filter((s) => s.kind === "syncing")).toEqual([]);
+	});
+
+	it("confirm() sends syncing 0/0, then progress for each of the 11 actions, then ok", async () => {
+		const w = await tripping();
+		const { h, c } = harness({ world: w, kex: PQ });
+		await c.pass();
+		const from = h.statuses.length;
+		await c.confirm();
+		const after = h.statuses.slice(from);
+		const want: Status[] = [{ kind: "syncing", done: 0, total: 0 }];
+		for (let i = 0; i <= 11; i++) want.push({ kind: "syncing", done: i, total: 11 });
+		expect(after.slice(0, -1)).toEqual(want);
+		expect(after.at(-1)!.kind).toBe("ok");
+	});
+
+	it("after confirm() the status is syncing, not confirm, while the forced run works", async () => {
+		const w = await tripping();
+		const { h, c } = harness({ world: w, kex: PQ });
+		await c.pass();
+		expect(h.last().kind).toBe("confirm");
+		const g = gate();
+		w.remote.during("changes", () => g.p);
+		const confirming = c.confirm();
+		await settleAll();
+		expect(w.remote.unfired()).toEqual([]);
+		expect(h.last()).toEqual({ kind: "syncing", done: 0, total: 0 });
+		g.open();
+		await confirming;
+		expect(h.last().kind).toBe("ok");
+	});
+});
+
+describe("task 10 AC8: stop()", () => {
+	it("a running pass stops before its next action and sends no status after the last syncing", async () => {
+		const w = await edited(3);
+		const lastSeq = w.S.lastSeq;
+		const { h, c } = harness({ world: w, kex: PQ });
+		const g = gate();
+		w.remote.during("blob", () => g.p);
+		const running = c.pass();
+		await settleAll();
+		expect(w.remote.unfired()).toEqual([]);
+		c.stop();
+		g.open();
+		await running;
+		expect(w.fs.text("filler/0.md")).toBe("remote 0\n");
+		expect(w.fs.text("filler/1.md")).toBe("filler 1\n");
+		expect(w.fs.text("filler/2.md")).toBe("filler 2\n");
+		expect(w.remote.calls.filter((x) => x.startsWith("blob "))).toHaveLength(1);
+		expect(w.S.lastSeq).toBe(lastSeq);
+		expect(h.last()).toEqual({ kind: "syncing", done: 1, total: 3 });
+		expect(h.statuses.filter((s) => s.kind === "ok" || s.kind === "error")).toEqual([]);
+	});
+
+	it("pass() after stop() does nothing", async () => {
+		const w = await pending();
+		const { h, c } = harness({ world: w, kex: PQ });
+		c.stop();
+		await c.pass();
+		expect(h.statuses).toEqual([]);
+		expect(h.traces).toEqual([]);
+		expect(w.remote.calls).toEqual([]);
+		expect(w.fs.text("n.md")).toBe("one\n");
+	});
+
+	it("confirm() after stop() does nothing", async () => {
+		const w = await tripping();
+		const { h, c } = harness({ world: w, kex: PQ });
+		await c.pass();
+		c.stop();
+		w.resetCalls();
+		const statuses = h.statuses.length;
+		const traces = h.traces.length;
+		await c.confirm();
+		expect(h.statuses).toHaveLength(statuses);
+		expect(h.traces).toHaveLength(traces);
+		expect(w.remote.calls).toEqual([]);
+		expect(w.fs.trashed.size).toBe(0);
+	});
+
+	it("plan() after stop() does nothing and returns null", async () => {
+		const w = await pending();
+		const { h, c } = harness({ world: w, kex: PQ });
+		c.stop();
+		expect(await c.plan()).toBeNull();
+		expect(h.statuses).toEqual([]);
+		expect(h.traces).toEqual([]);
+		expect(w.remote.calls).toEqual([]);
+	});
+
+	it("confirm() queued behind a pass that is stopped does nothing", async () => {
+		const w = await tripping();
+		const { h, c } = harness({ world: w, kex: PQ });
+		await c.pass();
+		c.dismiss();
+		const g = gate();
+		w.remote.during("changes", () => g.p);
+		const running = c.pass();
+		await settleAll();
+		const confirming = c.confirm();
+		await settleAll();
+		c.stop();
+		const traces = h.traces.length;
+		g.open();
+		await running;
+		await confirming;
+		expect(h.traces).toHaveLength(traces);
+		expect(w.fs.trashed.size).toBe(0);
+	});
+});

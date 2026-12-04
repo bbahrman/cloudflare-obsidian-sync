@@ -201,6 +201,7 @@ export default class VaultSyncPlugin extends Plugin {
 	}
 
 	onunload(): void {
+		this.controller?.stop();
 		this.scheduler?.stop();
 	}
 

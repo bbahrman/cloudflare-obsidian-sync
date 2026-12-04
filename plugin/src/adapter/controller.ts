@@ -1,6 +1,6 @@
 import { isPostQuantum, mayProceed } from "../engine/pq.js";
 import type { SyncEngine } from "../engine/engine.js";
-import type { Plan, RunResult } from "../engine/types.js";
+import type { Plan, RunOptions, RunResult } from "../engine/types.js";
 
 export interface Settings {
 	host: string;
@@ -13,6 +13,7 @@ export type Status =
 	| { kind: "setup" }
 	| { kind: "paused" }
 	| { kind: "confirm"; plan: Plan }
+	| { kind: "syncing"; done: number; total: number }
 	| { kind: "blocked-pq"; kex?: string }
 	| { kind: "error"; message: string; at: number }
 	| { kind: "ok"; at: number; result: RunResult; pq: boolean };
@@ -32,16 +33,24 @@ type Gate = { engine: SyncEngine; pq: boolean } | null;
 export class SyncController {
 	private awaiting = false;
 	private active: Promise<unknown> | null = null;
+	private stopped = false;
 
 	constructor(private readonly deps: ControllerDeps) {}
 
 	async pass(): Promise<void> {
-		if (this.awaiting || this.active !== null) return;
+		if (this.stopped || this.awaiting || this.active !== null) return;
 		await this.exclusive(() => this.guarded(false));
 	}
 
+	/** Ends the running pass before its next action; later calls do nothing. */
+	stop(): void {
+		this.stopped = true;
+	}
+
 	async confirm(): Promise<void> {
+		if (this.stopped) return;
 		await this.exclusive(() => {
+			if (this.stopped) return Promise.resolve();
 			this.awaiting = false;
 			return this.guarded(true);
 		});
@@ -52,7 +61,9 @@ export class SyncController {
 	}
 
 	plan(): Promise<Plan | null> {
+		if (this.stopped) return Promise.resolve(null);
 		return this.exclusive(async () => {
+			if (this.stopped) return null;
 			try {
 				const g = await this.gate(false);
 				return g === null ? null : await g.engine.plan();
@@ -79,7 +90,14 @@ export class SyncController {
 		try {
 			const g = await this.gate(true);
 			if (g === null) return;
-			const result = await g.engine.run(force ? { force: true } : {});
+			this.deps.onStatus({ kind: "syncing", done: 0, total: 0 });
+			const opts: RunOptions = {
+				shouldStop: () => this.stopped,
+				onProgress: (done, total) => this.deps.onStatus({ kind: "syncing", done, total }),
+			};
+			if (force) opts.force = true;
+			const result = await g.engine.run(opts);
+			if (result.aborted) return;
 			if (result.stopped) {
 				this.awaiting = true;
 				this.deps.onStatus({ kind: "confirm", plan: result.plan });

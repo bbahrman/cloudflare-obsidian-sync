@@ -36,6 +36,7 @@ export interface FileState {
 export interface SyncState {
 	lastSeq: number;
 	files: Record<string, FileState>;
+	firstSyncDone?: boolean;
 }
 
 export interface StateStore {
@@ -64,4 +65,12 @@ export interface RunResult {
 	/** Files left alone because they changed locally during the pass. */
 	skipped: string[];
 	stopped: boolean;
+	/** True when `shouldStop` ended the run early. */
+	aborted: boolean;
+}
+
+export interface RunOptions {
+	force?: boolean;
+	shouldStop?: () => boolean;
+	onProgress?: (done: number, total: number) => void;
 }

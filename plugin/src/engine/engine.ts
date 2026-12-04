@@ -1,5 +1,5 @@
 import { MAX_BODY, type Change } from "../../../shared/protocol.js";
-import type { Action, FileState, LocalFile, LocalFs, Plan, Remote, RunResult, StateStore, SyncState } from "./types.js";
+import type { Action, FileState, LocalFile, LocalFs, Plan, Remote, RunOptions, RunResult, StateStore, SyncState } from "./types.js";
 
 export const EXCLUDED_PREFIXES = [".obsidian/", ".git/", ".trash/"];
 export const EXCLUDED_NAMES = [".DS_Store"];
@@ -42,10 +42,10 @@ export class SyncEngine {
 		return (await this.analyze()).plan;
 	}
 
-	async run(opts: { force?: boolean } = {}): Promise<RunResult> {
+	async run(opts: RunOptions = {}): Promise<RunResult> {
 		const work = await this.analyze();
 		const { plan } = work;
-		const result: RunResult = { plan, applied: 0, conflicts: [], merged: [], skipped: [], stopped: false };
+		const result: RunResult = { plan, applied: 0, conflicts: [], merged: [], skipped: [], stopped: false, aborted: false };
 		if (plan.guard.tripped && opts.force !== true) return { ...result, stopped: true };
 
 		const { state } = work;
@@ -53,12 +53,17 @@ export class SyncEngine {
 			if (s === null) delete state.files[path];
 			else state.files[path] = s;
 		}
-		for (const action of plan.actions) {
-			if (action.kind === "skip") continue;
+		const todo = plan.actions.filter((a) => a.kind !== "skip");
+		opts.onProgress?.(0, todo.length);
+		let done = 0;
+		for (const action of todo) {
+			if (opts.shouldStop?.() === true) return { ...result, aborted: true };
 			await this.apply(action, work, result);
 			await this.deps.state.save(state);
+			opts.onProgress?.(++done, todo.length);
 		}
 		state.lastSeq = plan.head;
+		state.firstSyncDone = true;
 		await this.deps.state.save(state);
 		return result;
 	}
@@ -143,17 +148,18 @@ export class SyncEngine {
 
 		pushes.sort((a, b) => a.mtime - b.mtime || a.action.path.localeCompare(b.action.path));
 		const actions = [...pulls, ...pushes.map((p) => p.action), ...skips];
-		return { plan: { actions, head, guard: this.guard(actions, state) }, state, listing, stateOnly };
+		return { plan: { actions, head, guard: this.guard(actions, state, listing.size + held.size) }, state, listing, stateOnly };
 	}
 
-	private guard(actions: Action[], state: SyncState): Plan["guard"] {
+	private guard(actions: Action[], state: SyncState, localCount: number): Plan["guard"] {
 		const destructive = actions.filter((a) => a.kind === "trash" || a.kind === "delete").length;
 		if (destructive > MAX_DESTRUCTIVE) return { tripped: true, reason: `${destructive} deletions planned (limit ${MAX_DESTRUCTIVE})` };
 		const changed = actions.filter((a) => a.kind !== "skip").length;
 		const known = Object.keys(state.files).length;
-		const firstSync = state.lastSeq === 0 && known === 0;
-		if (!firstSync && changed > MAX_CHANGED_FRACTION * Math.max(1, known)) {
-			return { tripped: true, reason: `${changed} of ${known} files would change (limit ${MAX_CHANGED_FRACTION * 100}%)` };
+		const total = Math.max(1, known, localCount);
+		const firstSyncDone = state.firstSyncDone ?? state.lastSeq > 0;
+		if (firstSyncDone && changed > MAX_CHANGED_FRACTION * total) {
+			return { tripped: true, reason: `${changed} of ${total} files would change (limit ${MAX_CHANGED_FRACTION * 100}%)` };
 		}
 		return { tripped: false };
 	}
