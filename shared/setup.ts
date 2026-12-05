@@ -4,6 +4,7 @@ export interface Setup {
 	host: string;
 	device: string;
 	key: Uint8Array;
+	e2eKey: Uint8Array;
 }
 
 const B64URL = /^[A-Za-z0-9_-]*$/;
@@ -26,14 +27,15 @@ export function fromBase64Url(s: string): Uint8Array | null {
 }
 
 export function formatSetup(s: Setup): string {
-	return `vault1:${s.host}:${s.device}:${toBase64Url(s.key)}`;
+	return `vault2:${s.host}:${s.device}:${toBase64Url(s.key)}:${toBase64Url(s.e2eKey)}`;
 }
 
 export function parseSetup(s: string): Setup | null {
 	const parts = s.split(":");
-	if (parts.length !== 4 || parts[0] !== "vault1") return null;
-	const [, host, device, encoded] = parts as [string, string, string, string];
+	if (parts.length !== 5 || parts[0] !== "vault2") return null;
+	const [, host, device, encoded, e2eEncoded] = parts as [string, string, string, string, string];
 	if (host === "" || !DEVICE_ID.test(device)) return null;
 	const key = fromBase64Url(encoded);
-	return key !== null && key.length === 32 ? { host, device, key } : null;
+	const e2eKey = fromBase64Url(e2eEncoded);
+	return key?.length === 32 && e2eKey?.length === 32 ? { host, device, key, e2eKey } : null;
 }

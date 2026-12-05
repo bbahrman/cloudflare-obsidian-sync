@@ -16,6 +16,7 @@ export class VaultFs implements LocalFs {
 	constructor(
 		private readonly adapter: DataAdapter,
 		private readonly configDir: string,
+		private readonly opts: { listConfig: boolean } = { listConfig: false },
 	) {}
 
 	async list(): Promise<LocalFile[]> {
@@ -27,7 +28,11 @@ export class VaultFs implements LocalFs {
 				if (st !== null && st.type === "file") out.push({ path, size: st.size, mtime: st.mtime });
 			}
 			for (const f of l.folders) {
-				if (f === this.configDir || EXCLUDED_PREFIXES.includes(`${f}/`)) continue;
+				if (f === this.configDir) {
+					if (this.opts.listConfig) await walk(f);
+					continue;
+				}
+				if (EXCLUDED_PREFIXES.includes(`${f}/`)) continue;
 				await walk(f);
 			}
 		};

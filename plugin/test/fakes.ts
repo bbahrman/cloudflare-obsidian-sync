@@ -123,6 +123,13 @@ function isPath(p: unknown): p is string {
 
 const HASH = /^[0-9a-f]{64}$/;
 
+/** Server-side config prefix (task 17 design 1). */
+export const SERVER_CONFIG_PREFIX = ".obsidian/";
+
+function isConfigPath(path: string): boolean {
+	return path.startsWith(SERVER_CONFIG_PREFIX);
+}
+
 function splitLines(t: string): string[] {
 	return t.match(/[^\n]*\n|[^\n]+$/g) ?? [];
 }
@@ -203,7 +210,8 @@ export class FakeServer {
 		const hash = await this.store(body);
 		const server = this.current(path);
 		if (server !== null && server.hash === hash) return { result: "same", change: server };
-		if (server === null || base === server.hash) return { result: "stored", change: this.record(path, hash, body.byteLength, mtime, device, "write") };
+		// Task 17 design 5: config pushes are always stored, whatever the base.
+		if (server === null || base === server.hash || isConfigPath(path)) return { result: "stored", change: this.record(path, hash, body.byteLength, mtime, device, "write") };
 		const conflict = (): PushResult => ({ result: "conflict", change: server, copy: this.writeCopy(path, hash, body.byteLength, mtime, device) });
 		if (base === null) return conflict();
 		const ext = extensionOf(path).toLowerCase();
@@ -251,7 +259,7 @@ export class FakeServer {
 		if (typeof req.base !== "string" || !HASH.test(req.base)) throw new HttpError(400, "bad base");
 		const current = this.current(req.path);
 		if (current === null) return { result: "deleted", change: null };
-		if (current.hash !== req.base) return { result: "kept", current };
+		if (current.hash !== req.base && !isConfigPath(req.path)) return { result: "kept", current };
 		return { result: "deleted", change: this.record(req.path, null, 0, this.now(), device, "delete") };
 	}
 

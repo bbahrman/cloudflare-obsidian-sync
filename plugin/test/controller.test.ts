@@ -18,7 +18,7 @@ interface Opts {
 }
 
 function harness(o: Opts) {
-	const settings: Settings = { host: HOST, device: "mac", requirePq: false, paused: false, ...o.settings };
+	const settings: Settings = { host: HOST, device: "mac", requirePq: false, paused: false, syncConfig: false, scriptFolders: [], ...o.settings };
 	const h = {
 		settings,
 		kex: o.kex,
@@ -27,6 +27,8 @@ function harness(o: Opts) {
 		statuses: [] as Status[],
 		guards: [] as Plan[],
 		engines: 0,
+		configChanged: 0,
+		seedApplied: 0,
 		last(): Status {
 			const s = h.statuses.at(-1);
 			if (s === undefined) throw new Error("no status reported");
@@ -46,6 +48,12 @@ function harness(o: Opts) {
 		},
 		onStatus: (s) => h.statuses.push(s),
 		onGuard: (p) => h.guards.push(p),
+		onConfigChanged: () => {
+			h.configChanged++;
+		},
+		seedApplied: () => {
+			h.seedApplied++;
+		},
 		now: () => NOW,
 	};
 	return { h, c: new SyncController(deps) };
@@ -675,5 +683,16 @@ describe("task 10 AC8: stop()", () => {
 		await confirming;
 		expect(h.traces).toHaveLength(traces);
 		expect(w.fs.trashed.size).toBe(0);
+	});
+});
+
+describe("task 17 ruling 4: config hooks with config sync off", () => {
+	it("a note-only pass calls neither onConfigChanged nor seedApplied", async () => {
+		const w = await pending();
+		const { h, c } = harness({ world: w, kex: PQ });
+		await c.pass();
+		expect(h.last().kind).toBe("ok");
+		expect(h.configChanged).toBe(0);
+		expect(h.seedApplied).toBe(0);
 	});
 });

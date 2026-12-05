@@ -31,6 +31,8 @@ export interface FileState {
 	size: number;
 	mtime: number;
 	seq: number;
+	/** Config files only: SHA-256 of the local plaintext. `hash` is the server's (ciphertext). */
+	plain?: string;
 }
 
 export interface SyncState {
@@ -49,7 +51,18 @@ export type Action =
 	| { kind: "trash"; path: string }
 	| { kind: "push"; path: string; base: string | null }
 	| { kind: "delete"; path: string; base: string }
-	| { kind: "skip"; path: string; reason: "too-large" | "excluded" };
+	| { kind: "skip"; path: string; reason: SkipReason };
+
+export type SkipReason = "too-large" | "excluded" | "script" | "undecryptable";
+
+export interface ConfigSync {
+	/** This device's configDir. */
+	dir: string;
+	/** The e2e key. */
+	key: Uint8Array;
+	/** Set for the first pass after turning config sync on. */
+	seed?: "upload" | "download";
+}
 
 export interface Plan {
 	actions: Action[];
@@ -61,12 +74,16 @@ export interface RunResult {
 	plan: Plan;
 	applied: number;
 	conflicts: string[];
+	/** One entry per conflict in the run: the original and the copy path. */
+	copies: { original: string; copy: string }[];
 	merged: string[];
 	/** Files left alone because they changed locally during the pass. */
 	skipped: string[];
 	stopped: boolean;
 	/** True when `shouldStop` ended the run early. */
 	aborted: boolean;
+	/** True when a config file was written or trashed locally. */
+	configChanged: boolean;
 }
 
 export interface RunOptions {

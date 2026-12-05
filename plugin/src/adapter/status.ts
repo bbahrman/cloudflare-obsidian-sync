@@ -2,7 +2,13 @@ import type { Status } from "./controller.js";
 
 const MIN = 60_000;
 
-export function statusText(s: Status, now: number): { text: string; tooltip: string } {
+export function statusText(s: Status, now: number, conflicts = 0): { text: string; tooltip: string } {
+	const r = base(s, now);
+	if (s.kind === "setup" || conflicts <= 0) return r;
+	return { text: `${r.text} · ${conflicts} ${conflicts === 1 ? "conflict" : "conflicts"}`, tooltip: r.tooltip };
+}
+
+function base(s: Status, now: number): { text: string; tooltip: string } {
 	switch (s.kind) {
 		case "setup":
 			return { text: "Sync: not set up", tooltip: "Run the command: Set up this device" };

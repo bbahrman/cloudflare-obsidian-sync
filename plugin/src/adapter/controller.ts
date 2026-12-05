@@ -7,6 +7,11 @@ export interface Settings {
 	device: string;
 	requirePq: boolean;
 	paused: boolean;
+	/** Sync the config folder. */
+	syncConfig: boolean;
+	/** Chosen in the seed modal; cleared by `seedApplied`. */
+	configSeed?: "upload" | "download";
+	scriptFolders: string[];
 }
 
 export type Status =
@@ -25,6 +30,10 @@ export interface ControllerDeps {
 	trace(host: string): Promise<{ kex?: string }>;
 	onStatus(s: Status): void;
 	onGuard(plan: Plan): void;
+	/** After an ok pass that wrote or trashed a config file. */
+	onConfigChanged(): void;
+	/** After an ok pass that ran with a seed; the caller clears `configSeed`. */
+	seedApplied(): void;
 	now(): number;
 }
 
@@ -96,6 +105,7 @@ export class SyncController {
 				onProgress: (done, total) => this.deps.onStatus({ kind: "syncing", done, total }),
 			};
 			if (force) opts.force = true;
+			const seeded = g.engine.configSeed !== undefined;
 			const result = await g.engine.run(opts);
 			if (result.aborted) return;
 			if (result.stopped) {
@@ -105,6 +115,8 @@ export class SyncController {
 				return;
 			}
 			this.deps.onStatus({ kind: "ok", at: this.deps.now(), result, pq: g.pq });
+			if (result.configChanged) this.deps.onConfigChanged();
+			if (seeded) this.deps.seedApplied();
 		} catch (e) {
 			this.fail(e);
 		}

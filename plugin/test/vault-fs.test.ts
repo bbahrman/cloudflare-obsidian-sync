@@ -180,3 +180,58 @@ describe("review round 1 ruling 4: VaultFs excludes the vault's config folder", 
 		expect((await fs.list()).map((f) => f.path)).toEqual([".config-custom-notes/a.md"]);
 	});
 });
+
+describe("task 17 ruling 1: VaultFs listConfig", () => {
+	function withOptions(configDir: string, listConfig: boolean) {
+		const a = new MemAdapter();
+		const Ctor = VaultFs as unknown as new (adapter: unknown, configDir: string, opts: { listConfig: boolean }) => VaultFs;
+		return { a, fs: new Ctor(a.asAdapter(), configDir, { listConfig }) };
+	}
+
+	it("listConfig true lists the config folder's files, nested and never-synced included, under their local paths", async () => {
+		const { a, fs } = withOptions(".obsidian", true);
+		a.put("n.md", "n", 1);
+		a.put(".obsidian/app.json", "{}", 2);
+		a.put(".obsidian/plugins/other/main.js", "x", 3);
+		a.put(".obsidian/plugins/vault-sync/data.json", "{}", 4);
+		a.put(".obsidian/workspace.json", "{}", 5);
+		expect((await fs.list()).map((f) => f.path).sort()).toEqual([
+			".obsidian/app.json",
+			".obsidian/plugins/other/main.js",
+			".obsidian/plugins/vault-sync/data.json",
+			".obsidian/workspace.json",
+			"n.md",
+		]);
+	});
+
+	it("listConfig true with a custom configDir lists that folder and not .obsidian/", async () => {
+		const { a, fs } = withOptions(".phone-config", true);
+		a.put(".phone-config/app.json", "{}", 1);
+		a.put(".obsidian/app.json", "{}", 1);
+		a.put("n.md", "n", 1);
+		expect((await fs.list()).map((f) => f.path).sort()).toEqual([".phone-config/app.json", "n.md"]);
+	});
+
+	it("listConfig true still excludes .git/ and .trash/", async () => {
+		const { a, fs } = withOptions(".obsidian", true);
+		a.put(".git/HEAD", "ref", 1);
+		a.put(".trash/old.md", "o", 1);
+		a.put(".obsidian/app.json", "{}", 1);
+		expect((await fs.list()).map((f) => f.path)).toEqual([".obsidian/app.json"]);
+	});
+
+	it("listConfig true reports size and mtime from stat for config files", async () => {
+		const { a, fs } = withOptions(".obsidian", true);
+		a.put(".obsidian/app.json", "{\"a\":1}", 777);
+		expect(await fs.list()).toEqual([{ path: ".obsidian/app.json", size: 7, mtime: 777 }]);
+	});
+
+	for (const dir of [".obsidian", ".phone-config"]) {
+		it(`listConfig false with configDir ${dir} lists none of the config folder`, async () => {
+			const { a, fs } = withOptions(dir, false);
+			a.put(`${dir}/app.json`, "{}", 1);
+			a.put("n.md", "n", 1);
+			expect((await fs.list()).map((f) => f.path)).toEqual(["n.md"]);
+		});
+	}
+});

@@ -854,3 +854,59 @@ describe("applied counts only files the pass changed; skipped lists re-check ski
 		expect(r.applied).toBe(1);
 	});
 });
+
+describe("RunResult.copies (task 12 AC5)", () => {
+	it("a conflicting push reports the original and the copy path the server returned", async () => {
+		const w = await seeded({ [NOTE]: BASE });
+		await w.server.pushText(OTHER, NOTE, "a\nX\nc\n", REMOTE_MTIME);
+		w.fs.put(NOTE, "a\nY\nc\n", LOCAL_MTIME);
+		const r = await w.engine().run();
+		const copies = copiesOf(w, "note");
+		expect(copies).toHaveLength(1);
+		expect(r.copies).toEqual([{ original: NOTE, copy: copies[0]! }]);
+		expect(w.fs.text(copies[0]!)).toBe("a\nY\nc\n");
+		expect(r.conflicts).toEqual([NOTE]);
+	});
+
+	it("each conflicting push in a pass has its own entry", async () => {
+		const w = await seeded({ [NOTE]: BASE, "other.md": BASE });
+		await w.server.pushText(OTHER, NOTE, "a\nX\nc\n", REMOTE_MTIME);
+		await w.server.pushText(OTHER, "other.md", "a\nX\nc\n", REMOTE_MTIME);
+		w.fs.put(NOTE, "a\nY\nc\n", LOCAL_MTIME);
+		w.fs.put("other.md", "a\nZ\nc\n", LOCAL_MTIME);
+		const r = await w.engine().run();
+		const want = [
+			{ original: NOTE, copy: copiesOf(w, "note")[0]! },
+			{ original: "other.md", copy: copiesOf(w, "other")[0]! },
+		];
+		expect(r.copies).toHaveLength(2);
+		expect(r.copies).toEqual(expect.arrayContaining(want));
+		expect(w.fs.text(want[0]!.copy)).toBe("a\nY\nc\n");
+		expect(w.fs.text(want[1]!.copy)).toBe("a\nZ\nc\n");
+	});
+
+	it("a merged push reports no copies", async () => {
+		const w = await seeded({ [NOTE]: BASE });
+		await w.server.pushText(OTHER, NOTE, "A\nb\nc\n", REMOTE_MTIME);
+		w.fs.put(NOTE, "a\nb\nC\n", LOCAL_MTIME);
+		const r = await w.engine().run();
+		expect(r.merged).toContain(NOTE);
+		expect(r.copies).toEqual([]);
+	});
+
+	it("a pass without conflicts reports no copies", async () => {
+		const w = await seeded({ [NOTE]: BASE });
+		w.fs.put(NOTE, "local\n", LOCAL_MTIME);
+		const r = await w.engine().run();
+		expect(r.copies).toEqual([]);
+	});
+
+	it("the next pass, which downloads nothing new, reports no copies", async () => {
+		const w = await seeded({ [NOTE]: BASE });
+		await w.server.pushText(OTHER, NOTE, "a\nX\nc\n", REMOTE_MTIME);
+		w.fs.put(NOTE, "a\nY\nc\n", LOCAL_MTIME);
+		await w.engine().run();
+		const r = await w.engine().run();
+		expect(r.copies).toEqual([]);
+	});
+});
