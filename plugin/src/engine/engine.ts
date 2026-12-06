@@ -44,6 +44,10 @@ function isScript(path: string): boolean {
 	return SCRIPT_EXTENSIONS.some((e) => lower.endsWith(e));
 }
 
+function trimSlashes(folder: string): string {
+	return folder.replace(/\/+$/, "");
+}
+
 function under(path: string, folder: string): boolean {
 	const f = folder.replace(/\/+$/, "");
 	return f !== "" && path.startsWith(`${f}/`);
@@ -102,6 +106,7 @@ export class SyncEngine {
 			opts.onProgress?.(++done, todo.length);
 		}
 		state.lastSeq = plan.head;
+		state.scriptFolders = [...(this.deps.scriptFolders ?? [])];
 		state.firstSyncDone = true;
 		await this.deps.state.save(state);
 		return result;
@@ -153,6 +158,11 @@ export class SyncEngine {
 		const scriptFolders = this.deps.scriptFolders ?? [];
 		const state = await this.deps.state.load();
 		const { changes: remote, head } = await this.readChanges(state.lastSeq);
+		const saved = (state.scriptFolders ?? []).map(trimSlashes);
+		const added = scriptFolders.map(trimSlashes).filter((f) => f !== "" && !saved.includes(f));
+		if (added.length > 0) {
+			for (const [p, c] of (await this.readChanges(0)).changes) if (isScript(p) && added.some((f) => under(p, f))) remote.set(p, c);
+		}
 		if (cfg?.seed !== undefined) {
 			for (const [p, c] of (await this.readChanges(0)).changes) if (p.startsWith(CONFIG_PREFIX)) remote.set(p, c);
 		}

@@ -32,10 +32,12 @@ export interface SurfaceWriteOptions {
 	ifEtag?: string;
 	ifAbsent?: boolean;
 	contentType?: string;
+	/** With `ifEtag`: when it is stale, three-way merge against the version it names. */
+	merge?: boolean;
 }
 export type SurfaceWriteResult =
-	| { ok: true; meta: NoteMeta; created: boolean }
-	| { ok: false; reason: "forbidden" | "not-found" | "precondition" | "exists" };
+	| { ok: true; meta: NoteMeta; created: boolean; merged: boolean }
+	| { ok: false; reason: "forbidden" | "not-found" | "precondition" | "exists" | "merge-conflict" };
 export interface SurfaceDeleteOptions {
 	actor: string;
 	ifEtag?: string;

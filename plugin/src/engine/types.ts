@@ -39,6 +39,8 @@ export interface SyncState {
 	lastSeq: number;
 	files: Record<string, FileState>;
 	firstSyncDone?: boolean;
+	/** Script folders in effect at the last completed pass. Missing: none. */
+	scriptFolders?: string[];
 }
 
 export interface StateStore {
