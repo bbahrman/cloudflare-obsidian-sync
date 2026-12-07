@@ -1,7 +1,7 @@
 {
 	"id": "vault-sync",
 	"name": "Vault Sync",
-	"version": "0.2.1",
+	"version": "0.2.2",
 	"minAppVersion": "1.11.4",
 	"description": "Syncs this vault with a private Cloudflare server that merges edits.",
 	"author": "Ben Bahrman",

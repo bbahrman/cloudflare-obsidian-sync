@@ -329,14 +329,17 @@ export default class VaultSyncPlugin extends Plugin {
 				const { syncConfig, configSeed, scriptFolders } = this.settings;
 				const configKey = syncConfig ? loadE2eKey(this.app.secretStorage, device) : null;
 				const dirName = this.app.vault.configDir;
-				const fs = new VaultFs(adapter, dirName, { listConfig: configKey !== null });
+				const fs = new VaultFs(adapter, this.app.vault, dirName, { listConfig: configKey !== null });
 				const config = configKey === null ? undefined : { dir: dirName, key: configKey, ...(configSeed === undefined ? {} : { seed: configSeed }) };
 				return new SyncEngine({ fs, remote, state, hash: sha256Hex, now: () => Date.now(), scriptFolders, ...(config === undefined ? {} : { config }) });
 			},
 			trace: (host) => fetchTrace(requestUrl, host),
 			onStatus: (s) => {
 				this.status = s;
-				if (s.kind === "ok") for (const c of s.result.copies) this.noticeConflict(c.original, c.copy);
+				if (s.kind === "ok") {
+					for (const c of s.result.copies) this.noticeConflict(c.original, c.copy);
+					for (const p of s.result.restored) new Notice(`Kept the synced version of ${p}. This device had an empty copy that was not uploaded.`);
+				}
 				this.render();
 			},
 			onGuard: (plan) => this.openGuard(plan),

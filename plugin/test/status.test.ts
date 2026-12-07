@@ -7,7 +7,7 @@ const NOW = Date.UTC(2026, 11, 4, 9, 30);
 const MIN = 60_000;
 
 const PLAN: Plan = { actions: [], head: 7, guard: { tripped: false } };
-const RESULT: RunResult = { plan: PLAN, applied: 2, conflicts: [], copies: [], merged: [], skipped: [], stopped: false, aborted: false, configChanged: false };
+const RESULT: RunResult = { plan: PLAN, applied: 2, conflicts: [], copies: [], merged: [], skipped: [], stopped: false, aborted: false, configChanged: false, restored: [] };
 
 describe("statusText (AC16)", () => {
 	it("setup: Sync: not set up", () => {

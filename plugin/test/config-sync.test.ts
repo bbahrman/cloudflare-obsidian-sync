@@ -629,3 +629,30 @@ describe("review round 1 ruling 2: a config file whose sealed bytes exceed MAX_B
 		expect(server.current(srv("fits.bin"))?.size).toBe(MAX_BODY);
 	});
 });
+
+describe("task 30 AC11: an empty config file behaves as before", () => {
+	it("a config file emptied locally is pushed, not restored", async () => {
+		const { server, mac } = await pair();
+		mac.fs.put(".obsidian/app.json", '{"v":1}', LOCAL_MTIME);
+		await mac.run({ seed: "upload" });
+		mac.fs.put(".obsidian/app.json", "", LOCAL_MTIME + 100);
+		const plan = await mac.engine().plan();
+		expect(plan.actions.filter((a) => a.path === ".obsidian/app.json").map((a) => a.kind)).toEqual(["push"]);
+		const r = await mac.run();
+		expect(mac.transfers()).toEqual(["push .obsidian/app.json"]);
+		expect(r.restored).toEqual([]);
+		expect(mac.fs.text(".obsidian/app.json")).toBe("");
+		expect(await serverPlain(server, srv("app.json"))).toBe("");
+	});
+
+	it("an empty config file with no state over a non-empty server version follows the download seed as before", async () => {
+		const { server, mac, phone } = await pair();
+		mac.fs.put(".obsidian/app.json", '{"v":1}', LOCAL_MTIME);
+		await mac.run({ seed: "upload" });
+		phone.fs.put(phone.cfg("app.json"), "", LOCAL_MTIME);
+		const r = await phone.run({ seed: "download" });
+		expect(r.restored).toEqual([]);
+		expect(phone.fs.text(phone.cfg("app.json"))).toBe('{"v":1}');
+		expect(await serverPlain(server, srv("app.json"))).toBe('{"v":1}');
+	});
+});

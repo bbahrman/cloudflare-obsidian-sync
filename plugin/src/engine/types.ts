@@ -50,6 +50,7 @@ export interface StateStore {
 
 export type Action =
 	| { kind: "download"; path: string; hash: string; mtime: number; seq: number }
+	| { kind: "restore"; path: string; hash: string; mtime: number; seq: number }
 	| { kind: "trash"; path: string }
 	| { kind: "push"; path: string; base: string | null }
 	| { kind: "delete"; path: string; base: string }
@@ -79,6 +80,8 @@ export interface RunResult {
 	/** One entry per conflict in the run: the original and the copy path. */
 	copies: { original: string; copy: string }[];
 	merged: string[];
+	/** Paths where an empty local file was replaced by the server's non-empty version. */
+	restored: string[];
 	/** Files left alone because they changed locally during the pass. */
 	skipped: string[];
 	stopped: boolean;

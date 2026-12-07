@@ -87,7 +87,7 @@ export class SyncEngine {
 	async run(opts: RunOptions = {}): Promise<RunResult> {
 		const work = await this.analyze();
 		const { plan } = work;
-		const result: RunResult = { plan, applied: 0, conflicts: [], copies: [], merged: [], skipped: [], stopped: false, aborted: false, configChanged: false };
+		const result: RunResult = { plan, applied: 0, conflicts: [], copies: [], merged: [], restored: [], skipped: [], stopped: false, aborted: false, configChanged: false };
 		const force = opts.force === true || this.deps.config?.seed !== undefined;
 		if (plan.guard.tripped && !force) return { ...result, stopped: true };
 
@@ -236,6 +236,14 @@ export class SyncEngine {
 			const remoteLive = r !== undefined && r.hash !== null && (s === undefined || r.hash !== s.hash) ? r : undefined;
 			const remoteGone = r !== undefined && r.hash === null && s !== undefined;
 			const download = (c: Change): Action | null => (c.hash === null ? null : { kind: "download", path, hash: c.hash, mtime: c.mtime, seq: c.seq });
+
+			if (l !== undefined && l.size === 0 && (s === undefined || s.size > 0)) {
+				const keep = remoteLive !== undefined ? remoteLive : s !== undefined && !remoteGone ? { hash: s.hash, size: s.size, mtime: s.mtime, seq: s.seq } : undefined;
+				if (keep !== undefined && keep.hash !== null && keep.size > 0) {
+					pulls.push({ kind: "restore", path, hash: keep.hash, mtime: keep.mtime, seq: keep.seq });
+					continue;
+				}
+			}
 
 			if (s !== undefined) {
 				if (l === undefined) {
@@ -412,6 +420,15 @@ export class SyncEngine {
 				if (!(await this.guardedWrite(action.path, state.files[action.path]?.hash ?? null, bytes, action.mtime, result))) return;
 				state.files[action.path] = { hash: action.hash, size: bytes.byteLength, mtime: action.mtime, seq: action.seq };
 				result.applied++;
+				return;
+			}
+			case "restore": {
+				const bytes = await this.fetch(action.hash);
+				const empty = await this.deps.hash(new Uint8Array(0));
+				if (!(await this.guardedWrite(action.path, empty, bytes, action.mtime, result))) return;
+				state.files[action.path] = { hash: action.hash, size: bytes.byteLength, mtime: action.mtime, seq: action.seq };
+				result.applied++;
+				result.restored.push(action.path);
 				return;
 			}
 			case "trash": {

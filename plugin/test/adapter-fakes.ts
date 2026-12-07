@@ -1,6 +1,7 @@
 /** Test doubles for Obsidian objects used by the phase 2 adapter modules. */
-import type { DataAdapter, DataWriteOptions, ListedFiles, RequestUrlParam, RequestUrlResponse, RequestUrlResponsePromise, Stat, requestUrl } from "obsidian";
+import type { DataAdapter, DataWriteOptions, ListedFiles, RequestUrlParam, RequestUrlResponse, RequestUrlResponsePromise, Stat, TAbstractFile, TFile, TFolder, requestUrl } from "obsidian";
 import type { Timers } from "../src/adapter/scheduler.js";
+import type { VaultApi } from "../src/adapter/vault-fs.js";
 import type { Secrets } from "../src/adapter/keys.js";
 
 const ENC = new TextEncoder();
@@ -160,6 +161,121 @@ export class MemAdapter {
 	async remove(path: string): Promise<void> {
 		this.calls.push(`remove ${path}`);
 		this.entries.delete(path);
+	}
+}
+
+/**
+ * In-memory stand-in for the `app.vault` subset `VaultApi`, sharing storage with a `MemAdapter`.
+ * Only paths in `indexed` are known to the vault (Obsidian's file index); files seeded with
+ * `MemAdapter.put` alone are on disk but not indexed. Folders on disk count as indexed unless
+ * listed in `unindexedFolders` (seed with `folderNotIndexed`). Like Obsidian:
+ * - `createBinary` fails if the file exists or its parent folder is missing.
+ * - `createFolder` fails if the path is already on disk, indexed or not.
+ * `calls` records `<method> <path>`; `writes` records each createBinary/modifyBinary.
+ */
+export class MemVault {
+	indexed = new Set<string>();
+	/** Folders on disk that the index does not know (`getFolderByPath` returns null). */
+	unindexedFolders = new Set<string>();
+	calls: string[] = [];
+	writes: { method: "createBinary" | "modifyBinary"; path: string; data: ArrayBuffer; options: DataWriteOptions | undefined }[] = [];
+	/** Each trash call: the file's path and the `system` flag. */
+	trashes: { path: string; system: boolean }[] = [];
+	private files = new Map<string, TFile>();
+	private folders = new Map<string, TFolder>();
+
+	constructor(readonly a: MemAdapter) {}
+
+	/** Seeds a file on disk and in the index (as if the user had created it in Obsidian). */
+	put(path: string, content: string | Uint8Array, mtime: number): void {
+		this.a.put(path, content, mtime);
+		this.indexed.add(path);
+	}
+
+	/** Seeds a folder (and its parents) on disk, with `path` itself not in the index. */
+	folderNotIndexed(path: string): void {
+		this.a.folder(path);
+		this.unindexedFolders.add(path);
+	}
+
+	asVault(): VaultApi {
+		return this as unknown as VaultApi;
+	}
+
+	private fileObj(path: string): TFile {
+		let f = this.files.get(path);
+		if (f === undefined) {
+			f = { path, name: path.slice(path.lastIndexOf("/") + 1) } as unknown as TFile;
+			this.files.set(path, f);
+		}
+		return f;
+	}
+
+	private folderObj(path: string): TFolder {
+		let f = this.folders.get(path);
+		if (f === undefined) {
+			f = { path, name: path.slice(path.lastIndexOf("/") + 1), children: [] } as unknown as TFolder;
+			this.folders.set(path, f);
+		}
+		return f;
+	}
+
+	private isFolder(path: string): boolean {
+		return path === "" || this.a.entries.get(path)?.type === "folder";
+	}
+
+	private store(path: string, data: ArrayBuffer, options: DataWriteOptions | undefined): void {
+		const mtime = options?.mtime ?? this.a.clock;
+		this.a.entries.set(path, { type: "file", bytes: new Uint8Array(data.slice(0)), mtime, ctime: options?.ctime ?? mtime });
+		this.a.sizes.delete(path);
+	}
+
+	getFileByPath(path: string): TFile | null {
+		this.calls.push(`getFileByPath ${path}`);
+		return this.indexed.has(path) && this.a.entries.get(path)?.type === "file" ? this.fileObj(path) : null;
+	}
+
+	getFolderByPath(path: string): TFolder | null {
+		this.calls.push(`getFolderByPath ${path}`);
+		return this.isFolder(path) && !this.unindexedFolders.has(path) ? this.folderObj(path) : null;
+	}
+
+	async createFolder(path: string): Promise<TFolder> {
+		this.calls.push(`createFolder ${path}`);
+		await flush();
+		if (this.a.entries.has(path)) throw new Error(`Folder already exists: ${path}`);
+		this.a.entries.set(path, { type: "folder" });
+		return this.folderObj(path);
+	}
+
+	async createBinary(path: string, data: ArrayBuffer, options?: DataWriteOptions): Promise<TFile> {
+		this.calls.push(`createBinary ${path}`);
+		this.writes.push({ method: "createBinary", path, data, options });
+		await flush();
+		if (this.a.entries.has(path)) throw new Error(`File already exists: ${path}`);
+		if (!this.isFolder(parentOf(path))) throw new Error(`ENOENT: parent folder missing for ${path}`);
+		this.store(path, data, options);
+		this.indexed.add(path);
+		return this.fileObj(path);
+	}
+
+	async modifyBinary(file: TFile, data: ArrayBuffer, options?: DataWriteOptions): Promise<void> {
+		this.calls.push(`modifyBinary ${file.path}`);
+		this.writes.push({ method: "modifyBinary", path: file.path, data, options });
+		await flush();
+		if (this.files.get(file.path) !== file || !this.indexed.has(file.path)) throw new Error(`not an indexed TFile: ${file.path}`);
+		this.store(file.path, data, options);
+	}
+
+	async trash(file: TAbstractFile, system: boolean): Promise<void> {
+		this.calls.push(`trash ${file.path}`);
+		this.trashes.push({ path: file.path, system });
+		const e = this.a.entries.get(file.path);
+		if (e === undefined) throw new Error(`ENOENT: ${file.path}`);
+		this.a.entries.delete(file.path);
+		this.indexed.delete(file.path);
+		this.a.entries.set(".trash", { type: "folder" });
+		this.a.entries.set(`.trash/${file.path.slice(file.path.lastIndexOf("/") + 1)}`, e);
 	}
 }
 

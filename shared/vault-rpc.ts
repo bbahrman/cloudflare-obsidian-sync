@@ -65,6 +65,27 @@ export interface SearchResult {
 	results: SearchHit[];
 }
 
+export type PropertyScalar = string | number | boolean;
+export interface PropertyQuery {
+	key: string; // 1..200 chars
+	value?: PropertyScalar;
+	folder?: string; // isFolderPath or ""; default ""
+	include?: string[]; // 0..20 keys, each 1..200 chars
+	limit: number; // 1..500
+	after?: string; // a note path
+}
+export interface PropertyMatch {
+	path: string;
+	key: string; // the key as written in the note
+	value: unknown; // parsed JSON value, original case
+	properties: Record<string, unknown>; // the `include` keys the note has, named as passed
+}
+export interface PropertyResult {
+	notes: PropertyMatch[];
+	next: string | null;
+	complete: boolean; // false until the first reindex after deploy has finished
+}
+
 /** Implemented by `VaultService` (vault-api). The gateway's `VAULT` binding has this shape. */
 export interface VaultRpc {
 	listNotes(surface: Surface, opts: ListOptions): Promise<ListResult>;
@@ -73,6 +94,7 @@ export interface VaultRpc {
 	deleteNote(surface: Surface, path: string, opts: SurfaceDeleteOptions): Promise<SurfaceDeleteResult>;
 	moveNote(surface: Surface, from: string, to: string, opts: SurfaceMoveOptions): Promise<SurfaceMoveResult>;
 	searchNotes(surface: Surface, q: SearchQuery): Promise<SearchResult>;
+	queryProperty(surface: Surface, q: PropertyQuery): Promise<PropertyResult>;
 	policy(): Promise<Policy>;
 	checkApiToken(token: string): Promise<{ name: string } | null>;
 }
